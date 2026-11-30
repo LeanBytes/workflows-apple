@@ -41,7 +41,7 @@
 #         force: { description: "Build even if nothing changed", type: boolean, default: false }
 #   jobs:
 #     distribute:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.9
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12
 #       with:
 #         force: ${{ inputs.force || false }}
 #       secrets:
@@ -115,6 +115,10 @@ on:
         description: "Pull the caller repo's git LFS files on build checkouts. Off by default."
         type: boolean
         default: false
+      upload-test-results:
+        description: "Upload the test run's report, .xcresult and logs as an artifact (with run-tests). Off when the runner's host keeps them itself."
+        type: boolean
+        default: true
       artifact-retention-days:
         description: "Days to keep uploaded build/test artifacts in a private repo (default 7; a public repo keeps build artifacts one day). They're consumed within the run, so this is mostly for post-hoc debugging."
         type: number
@@ -285,12 +289,13 @@ jobs:
   test:
     if: inputs.run-tests
     needs: prepare
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.9
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.12
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
       lfs: ${{ inputs.lfs }}
       artifact-retention-days: ${{ inputs.artifact-retention-days }}
+      upload-results: ${{ inputs.upload-test-results }}
       test-scheme: ${{ inputs.test-scheme != '' && inputs.test-scheme || needs.prepare.outputs.test-scheme }}
       test-plan: ${{ inputs.test-plan }}
       test-destination: ${{ inputs.test-destination != '' && inputs.test-destination || needs.prepare.outputs.test-destination }}
@@ -318,7 +323,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.9
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.12
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -356,7 +361,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.9
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.12
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -393,7 +398,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.9
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.12
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}

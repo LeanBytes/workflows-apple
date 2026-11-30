@@ -16,7 +16,7 @@
 #       types: [opened, synchronize]
 #   jobs:
 #     pr:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.9
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.12
 # ─────────────────────────────────────────────────────────────────────────────
 name: distribute-pr
 
@@ -68,6 +68,10 @@ on:
         description: "Pull the caller repo's git LFS files on checkout (e.g. an LFS-tracked model). Off by default."
         type: boolean
         default: false
+      upload-test-results:
+        description: "Upload the test run's report, .xcresult and logs as an artifact (with run-tests). Off when the runner's host keeps them itself."
+        type: boolean
+        default: true
       artifact-retention-days:
         description: "Days to keep uploaded artifacts (default 7). Passed through to the test gate. Raise it per app if you need longer for debugging."
         type: number
@@ -329,12 +333,13 @@ jobs:
   test:
     if: inputs.run-tests
     needs: discover
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.9
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.12
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
       lfs: ${{ inputs.lfs }}
       artifact-retention-days: ${{ inputs.artifact-retention-days }}
+      upload-results: ${{ inputs.upload-test-results }}
       test-scheme: ${{ inputs.test-scheme != '' && inputs.test-scheme || needs.discover.outputs.test-scheme }}
       test-plan: ${{ inputs.test-plan }}
       test-destination: ${{ inputs.test-destination != '' && inputs.test-destination || needs.discover.outputs.test-destination }}
