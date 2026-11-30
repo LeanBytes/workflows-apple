@@ -45,6 +45,11 @@ on:
         type: number
         default: 7
 
+      upload-results:
+        description: "Upload test-report.json, the .xcresult and the logs as an artifact. Off when the runner's host keeps them itself (Bob HQ does for bobhq): a UI test run's .xcresult is tens of MB and counts as Actions storage."
+        type: boolean
+        default: true
+
       # ── xcodebuild runner (the app/UI scheme) ──────────────────────────────
       test-scheme:
         description: "Scheme to test. Required for the xcodebuild runner — the caller passes it (e.g. from its product list). Not needed for the swift-only runner."
@@ -216,7 +221,7 @@ jobs:
           exit 0
 
       - name: Upload test results
-        if: always()
+        if: always() && inputs.upload-results
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ needs.gate.outputs.short_sha }}
