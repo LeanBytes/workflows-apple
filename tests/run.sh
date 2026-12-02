@@ -501,6 +501,7 @@ ALLOWED = {
     "DEVELOPER_ID_P12_BASE64": {"Set up signing"},
     "APPLE_DISTR_P12_BASE64": {"Verify .p12 envelope (diagnostic)", "Set up keychain"},
     "MAC_DISTR_P12_BASE64": {"Set up keychain"},
+    "SUBMODULES_TOKEN": {"Checkout", "Fetch submodules"},
 }
 bad = []
 for f in ("_build-ios.yml", "_build-mac-store.yml", "_build-mac-direct.yml"):
@@ -525,6 +526,72 @@ for f in _build-ios _build-mac-store _build-mac-direct; do
   [ "$n" = "$k" ] && [ "$n" != "0" ] && pass "$f.yml keeps artifacts one day in a public repo ($k upload(s))" \
     || { echo "  FAIL: $f.yml — $k of $n uploads cap retention for public repos"; FAIL=1; }
 done
+
+echo
+echo "== submodules: SUBMODULES_TOKEN fetches them, and nothing keeps it =="
+# github.token cannot read a private submodule of another owner (MacPacker's
+# test archives). With SUBMODULES_TOKEN set, every checkout that fetches
+# submodules leaves them to fetch-submodules.sh, which gives the token to git
+# through its environment only: the app's own code runs later in the same job.
+python3 - "$ROOT" <<'PYSUB' || FAIL=1
+import glob, json, os, re, subprocess, sys
+def load(p):
+    return json.loads(subprocess.run(["yq", "-o=json", ".", p], capture_output=True, text=True, check=True).stdout)
+wf = {os.path.basename(p): load(p) for p in glob.glob(f"{sys.argv[1]}/.github/workflows/*.yml")}
+COND, PASS = "${{ secrets.SUBMODULES_TOKEN == '' }}", "${{ secrets.SUBMODULES_TOKEN }}"
+takes = lambda doc: "SUBMODULES_TOKEN" in (((doc.get("on") or {}).get("workflow_call") or {}).get("secrets") or {})
+bad, n, calls = [], 0, 0
+for f, doc in sorted(wf.items()):
+    for j, job in (doc.get("jobs") or {}).items():
+        steps = job.get("steps") or []
+        if "SUBMODULES_TOKEN" in json.dumps(job.get("env") or {}):
+            bad.append(f"{f}:{j}: SUBMODULES_TOKEN in the job-level env")
+        for i, s in enumerate(steps):
+            if "submodules" in (s.get("with") or {}):
+                n += 1
+                if s["with"]["submodules"] != COND:
+                    bad.append(f"{f}:{j}: the checkout fetches submodules whether or not SUBMODULES_TOKEN is set")
+                if not any((t.get("env") or {}).get("SUBMODULES_TOKEN") == PASS and "fetch-submodules.sh" in (t.get("run") or "")
+                           for t in steps[i + 1:]):
+                    bad.append(f"{f}:{j}: no later step runs fetch-submodules.sh with the token")
+                if not takes(doc):
+                    bad.append(f"{f}: does not declare SUBMODULES_TOKEN")
+            elif "secrets.SUBMODULES_TOKEN" in json.dumps(s) and "fetch-submodules.sh" not in (s.get("run") or ""):
+                bad.append(f"{f}:{j}: step '{s.get('name')}' gets SUBMODULES_TOKEN")
+        m = re.match(r"LeanBytes/workflows-apple/\.github/workflows/([\w.-]+\.yml)@", job.get("uses", ""))
+        if m and takes(wf.get(m.group(1), {})):
+            calls += 1
+            if (job.get("secrets") or {}).get("SUBMODULES_TOKEN") != PASS or not takes(doc):
+                bad.append(f"{f}:{j}: does not take SUBMODULES_TOKEN and pass it on to {m.group(1)}")
+for b in bad: print(f"  FAIL: {b}")
+if not bad: print(f"  ok  : all {n} submodule checkouts leave them to fetch-submodules.sh when the token is set; all {calls} calls pass it on")
+sys.exit(1 if bad or not n else 0)
+PYSUB
+# The script, against real repos: without the token it leaves the submodule to
+# the checkout; with it the submodule is there, the token is nowhere in .git,
+# and its base64, which Actions does not mask by itself, is masked.
+T=$(mktemp -d)
+(
+  set -e
+  export HOME="$T" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$T/gitconfig" \
+         GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  git config --global protocol.file.allow always   # the submodule's URL is a local path
+  git init -q -b main "$T/sub"; echo x > "$T/sub/f"; git -C "$T/sub" add f; git -C "$T/sub" commit -qm sub
+  git init -q -b main "$T/super"; git -C "$T/super" submodule add -q "$T/sub" lib; git -C "$T/super" commit -qm super
+  git clone -q "$T/super" "$T/without"; git clone -q "$T/super" "$T/with"
+  (cd "$T/without" && SUBMODULES_TOKEN= bash "$ROOT/.github/scripts/fetch-submodules.sh") >"$T/without.log" 2>&1
+  (cd "$T/with" && SUBMODULES_TOKEN=tok-s3cret bash "$ROOT/.github/scripts/fetch-submodules.sh") >"$T/with.log" 2>&1
+) || { echo "  FAIL: fetch-submodules.sh failed"; cat "$T"/*.log 2>/dev/null; FAIL=1; }
+B64=$(printf 'x-access-token:%s' tok-s3cret | base64 | tr -d '\n')
+[ -z "$(ls -A "$T/without/lib" 2>/dev/null)" ] && pass "no token: the submodules are the checkout's" \
+  || { echo "  FAIL: fetched the submodules without a token"; FAIL=1; }
+[ -f "$T/with/lib/f" ] && pass "token: fetches the submodules" \
+  || { echo "  FAIL: the token did not fetch the submodule"; FAIL=1; }
+grep -rqF -e tok-s3cret -e "$B64" "$T/with/.git" \
+  && { echo "  FAIL: the token was written into .git"; FAIL=1; } || pass "token: written nowhere in .git"
+grep -qxF "::add-mask::$B64" "$T/with.log" && pass "token: its base64 is masked in the log" \
+  || { echo "  FAIL: the token's base64 is not masked"; FAIL=1; }
+rm -rf "$T"
 
 echo
 echo "== signing: every ephemeral keychain disarms its auto-lock =="

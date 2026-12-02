@@ -142,6 +142,8 @@ on:
       # Only needed when the originating caller consumes a PRIVATE fork of
       # workflows-apple; the shared-scripts checkout falls back to github.token.
       SHARED_WORKFLOWS_TOKEN:         { required: false }
+      # A submodule github.token cannot read; see fetch-submodules.sh.
+      SUBMODULES_TOKEN:               { required: false }
 
 permissions:
   contents: read
@@ -157,7 +159,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          submodules: true
+          submodules: ${{ secrets.SUBMODULES_TOKEN == '' }}   # set: "Fetch submodules" fetches them
           lfs: ${{ inputs.lfs }}
 
       # workflows-apple itself (this repo) — pinned to the SAME commit as this
@@ -169,6 +171,15 @@ jobs:
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
           path: .shared-ci
           token: ${{ secrets.SHARED_WORKFLOWS_TOKEN || github.token }}
+
+      # A submodule github.token cannot read (a private repository of another
+      # owner) comes with SUBMODULES_TOKEN: Checkout leaves the submodules out
+      # when it is set, and this fetches them without writing it to disk.
+      - name: Fetch submodules
+        shell: bash
+        env:
+          SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: bash .shared-ci/.github/scripts/fetch-submodules.sh
 
       # Every Mac App Store profile of the team. Archive and export match them to
       # the app and each extension by bundle ID. Before any of the app's code

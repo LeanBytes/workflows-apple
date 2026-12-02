@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   pr:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.13
     # ── Optional inputs (uncomment what applies) ────────────────────────────
     # with:
     #   use-tuist: true                                 # FlowMoose
@@ -26,5 +26,6 @@ jobs:
     #   test-destination: "platform=iOS Simulator,name=iPhone 17"   # default: the Mac if the product has a Mac leg
     #   swift-package-path: Core
     #   coverage-min: "70"
-    # secrets:                                          # only for a PRIVATE fork of workflows-apple
-    #   SHARED_WORKFLOWS_TOKEN: ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
+    # secrets:
+    #   SUBMODULES_TOKEN:       ${{ secrets.SUBMODULES_TOKEN }}         # a submodule github.token cannot read (README)
+    #   SHARED_WORKFLOWS_TOKEN: ${{ secrets.SHARED_WORKFLOWS_TOKEN }}   # only for a PRIVATE fork of workflows-apple

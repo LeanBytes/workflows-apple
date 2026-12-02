@@ -41,7 +41,7 @@
 #         force: { description: "Build even if nothing changed", type: boolean, default: false }
 #   jobs:
 #     distribute:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13
 #       with:
 #         force: ${{ inputs.force || false }}
 #       secrets:
@@ -198,6 +198,8 @@ on:
       SPARKLE_ED_PRIVATE_KEY:         { required: false }
       JIRA_API_TOKEN:                 { required: false }
       SHARED_WORKFLOWS_TOKEN:         { required: false }
+      # A submodule github.token cannot read; see fetch-submodules.sh.
+      SUBMODULES_TOKEN:               { required: false }
 
 permissions:
   contents: write          # push Direct beta tags + create their pre-releases
@@ -289,7 +291,7 @@ jobs:
   test:
     if: inputs.run-tests
     needs: prepare
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.13
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
@@ -313,6 +315,7 @@ jobs:
     secrets:
       JIRA_API_TOKEN:         ${{ secrets.JIRA_API_TOKEN }}
       SHARED_WORKFLOWS_TOKEN: ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
+      SUBMODULES_TOKEN:       ${{ secrets.SUBMODULES_TOKEN }}
 
   # One build job per callee. A job `if:` cannot read `matrix`, and an empty
   # matrix throws rather than skipping — so each gates on its presence boolean.
@@ -323,7 +326,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.13
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -353,6 +356,7 @@ jobs:
       ASC_ISSUER_ID:           ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_ISSUER_ID_ALT' || 'ASC_ISSUER_ID'] }}
       ASC_KEY_BASE64:          ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_KEY_ALT_BASE64' || 'ASC_KEY_BASE64'] }}
       SHARED_WORKFLOWS_TOKEN:  ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
+      SUBMODULES_TOKEN:        ${{ secrets.SUBMODULES_TOKEN }}
 
   build-mac-store:
     if: ${{ always() && needs.prepare.result == 'success' && needs.test.result != 'failure' && needs.prepare.outputs.has-mac-store == 'true' }}
@@ -361,7 +365,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.13
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -390,6 +394,7 @@ jobs:
       ASC_ISSUER_ID:           ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_ISSUER_ID_ALT' || 'ASC_ISSUER_ID'] }}
       ASC_KEY_BASE64:          ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_KEY_ALT_BASE64' || 'ASC_KEY_BASE64'] }}
       SHARED_WORKFLOWS_TOKEN:  ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
+      SUBMODULES_TOKEN:        ${{ secrets.SUBMODULES_TOKEN }}
 
   build-mac-direct:
     if: ${{ always() && needs.prepare.result == 'success' && needs.test.result != 'failure' && needs.prepare.outputs.has-mac-direct == 'true' }}
@@ -398,7 +403,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.13
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -428,6 +433,7 @@ jobs:
       ASC_ISSUER_ID:           ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_ISSUER_ID_ALT' || 'ASC_ISSUER_ID'] }}
       ASC_KEY_BASE64:          ${{ secrets[matrix.leg.asc-key == 'alt' && 'ASC_KEY_ALT_BASE64' || 'ASC_KEY_BASE64'] }}
       SHARED_WORKFLOWS_TOKEN:  ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
+      SUBMODULES_TOKEN:        ${{ secrets.SUBMODULES_TOKEN }}
 
   publish:
     needs: [prepare, test, build-ios, build-mac-store, build-mac-direct]
