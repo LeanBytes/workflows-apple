@@ -180,7 +180,9 @@ Set once per team — as **organization** secrets for repos in an org; a persona
 
 Inside the build jobs each secret reaches **only the step that uses it** — the certificates the keychain step, the App Store Connect key the profile download (and notarization) — never a job-level environment that the app's own scripts could read.
 
-**A submodule `github.token` can't read.** With `SUBMODULES_TOKEN` set, each checkout leaves the submodules out and the next step fetches them with the token, handed to git through that step's environment. It is never written to `.git/config`, where the app's own scripts could read it, and the app repo itself is still fetched with `github.token`. A fine-grained token also reads every public repository, so the public submodules come with it. A fork PR gets no secrets, so its checkout fails on such a submodule.
+**A submodule `github.token` can't read.** With `SUBMODULES_TOKEN` set, each checkout leaves the submodules out and the next step fetches them with the token, handed to git through that step's environment. It is never written to `.git/config`, where the app's own scripts could read it, and the app repo itself is still fetched with `github.token`. A fine-grained token also reads every public repository, so the public submodules come with it.
+
+A fork PR gets no secrets, so its checkout fails on such a submodule, unless `.gitmodules` marks it `update = none`. The checkout then skips it, and the token step fetches it anyway (`--checkout`): a fork PR compiles, and only the tests that need it fail. In your own clone, `git submodule update --init --checkout <path>` fetches it.
 
 ### 3. Vars
 

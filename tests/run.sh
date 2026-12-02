@@ -568,8 +568,10 @@ if not bad: print(f"  ok  : all {n} submodule checkouts leave them to fetch-subm
 sys.exit(1 if bad or not n else 0)
 PYSUB
 # The script, against real repos: without the token it leaves the submodule to
-# the checkout; with it the submodule is there, the token is nowhere in .git,
-# and its base64, which Actions does not mask by itself, is masked.
+# the checkout; with it the submodule is there even though it is marked
+# `update = none` (how an app keeps a private one out of fork PRs), the token
+# is nowhere in .git, and its base64, which Actions does not mask by itself,
+# is masked.
 T=$(mktemp -d)
 (
   set -e
@@ -577,7 +579,8 @@ T=$(mktemp -d)
          GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
   git config --global protocol.file.allow always   # the submodule's URL is a local path
   git init -q -b main "$T/sub"; echo x > "$T/sub/f"; git -C "$T/sub" add f; git -C "$T/sub" commit -qm sub
-  git init -q -b main "$T/super"; git -C "$T/super" submodule add -q "$T/sub" lib; git -C "$T/super" commit -qm super
+  git init -q -b main "$T/super"; git -C "$T/super" submodule add -q "$T/sub" lib
+  git -C "$T/super" config -f .gitmodules submodule.lib.update none; git -C "$T/super" commit -qam super
   git clone -q "$T/super" "$T/without"; git clone -q "$T/super" "$T/with"
   (cd "$T/without" && SUBMODULES_TOKEN= bash "$ROOT/.github/scripts/fetch-submodules.sh") >"$T/without.log" 2>&1
   (cd "$T/with" && SUBMODULES_TOKEN=tok-s3cret bash "$ROOT/.github/scripts/fetch-submodules.sh") >"$T/with.log" 2>&1
@@ -585,7 +588,7 @@ T=$(mktemp -d)
 B64=$(printf 'x-access-token:%s' tok-s3cret | base64 | tr -d '\n')
 [ -z "$(ls -A "$T/without/lib" 2>/dev/null)" ] && pass "no token: the submodules are the checkout's" \
   || { echo "  FAIL: fetched the submodules without a token"; FAIL=1; }
-[ -f "$T/with/lib/f" ] && pass "token: fetches the submodules" \
+[ -f "$T/with/lib/f" ] && pass "token: fetches the submodules, \`update = none\` ones too" \
   || { echo "  FAIL: the token did not fetch the submodule"; FAIL=1; }
 grep -rqF -e tok-s3cret -e "$B64" "$T/with/.git" \
   && { echo "  FAIL: the token was written into .git"; FAIL=1; } || pass "token: written nowhere in .git"

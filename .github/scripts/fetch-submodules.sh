@@ -13,8 +13,11 @@
 # git never reads that file, so each request carries one Authorization header.
 # Actions masks the token in the log, but not its base64, hence the add-mask.
 #
-# The commands are the ones actions/checkout runs for `submodules: true`: not
-# recursive, one commit deep.
+# The commands are the ones actions/checkout runs for `submodules: true`, not
+# recursive and one commit deep, plus --checkout: it also fetches a submodule
+# that .gitmodules marks `update = none`. The checkout skips such a submodule,
+# so an app marks its private one that way and a fork PR, which gets no
+# secrets, still compiles.
 set -euo pipefail
 if [ -z "${SUBMODULES_TOKEN:-}" ]; then
   echo "No SUBMODULES_TOKEN, so the checkout fetched any submodules with github.token."
@@ -26,4 +29,4 @@ export GIT_CONFIG_COUNT=1 \
   GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
   GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
 git submodule sync
-git submodule update --init --force --depth=1
+git submodule update --init --force --depth=1 --checkout
