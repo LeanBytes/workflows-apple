@@ -64,10 +64,10 @@ A product with only Direct or Ad Hoc legs changes nothing.
 
 ## From workflows-macos v0.6
 
-Same code, new address. In every shell, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.12`:
+Same code, new address. In every shell, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.13`:
 
 ```yaml
-uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12
+uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13
 ```
 
 Product files, inputs and variables stay as they are. In the first run, **Checkout shared scripts** names `LeanBytes/workflows-apple`. A product with an App Store leg then also needs the [release shell change](#from-workflows-apple-v06).
@@ -185,10 +185,10 @@ Keep `id` as it was. An empty or missing `id` keeps the bare `vX.Y.Z` and `vX.Y.
 
 The quickest route is to copy the four templates from [`examples/per-app/`](examples/per-app/) and re-apply your own inputs.
 
-- **`distribute-beta.yml` becomes `distribute.yml`.** Rename your shell file too, and point `uses:` at `LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12`.
+- **`distribute-beta.yml` becomes `distribute.yml`.** Rename your shell file too, and point `uses:` at `LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13`.
   - Its `workflow_dispatch` input `force-beta` is now `force`.
   - Its `permissions` add `actions: read`: an app without a Direct leg compares against the last successful run.
-- **`distribute-pr.yml`, `distribute-release.yml`, `distribute-alpha.yml`, `nightly-tests.yml`, `nightly-memory-watch.yml`** keep their names. Point them at `LeanBytes/workflows-apple` and `@v0.6.12`.
+- **`distribute-pr.yml`, `distribute-release.yml`, `distribute-alpha.yml`, `nightly-tests.yml`, `nightly-memory-watch.yml`** keep their names. Point them at `LeanBytes/workflows-apple` and `@v0.6.13`.
 
 Inputs that changed:
 
@@ -243,7 +243,7 @@ permissions:
   actions: read
 jobs:
   distribute:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13
     with:
       force: ${{ inputs.force || false }}
       runs-on-build-mac-direct: '"macos-26"'

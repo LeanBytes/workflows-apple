@@ -37,7 +37,7 @@ permissions:
 
 jobs:
   distribute:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13
     # `secrets: inherit` only works same-org; the explicit list works universally.
     # One list for every app: a secret a leg doesn't use is simply never read.
     # No provisioning profiles — the App Store Connect key downloads them.
@@ -57,6 +57,7 @@ jobs:
       ADHOC_UPLOAD_TOKEN:             ${{ secrets.ADHOC_UPLOAD_TOKEN }}       # Ad Hoc legs
       SPARKLE_ED_PRIVATE_KEY:         ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}   # a direct leg with "appcast": true
       # JIRA_API_TOKEN:               ${{ secrets.JIRA_API_TOKEN }}           # if run-tests
+      # SUBMODULES_TOKEN:             ${{ secrets.SUBMODULES_TOKEN }}         # a submodule github.token cannot read (README)
       # A leg in another Apple team names its certificate in "cert-secret" and
       # takes that team's App Store Connect key with "asc-key": "alt":
       # DEVELOPER_ID_P12_ALT_BASE64:  ${{ secrets.DEVELOPER_ID_P12_ALT_BASE64 }}

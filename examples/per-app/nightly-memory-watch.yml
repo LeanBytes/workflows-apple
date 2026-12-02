@@ -30,10 +30,12 @@ permissions:
 
 jobs:
   memory-watch:
-    uses: LeanBytes/workflows-apple/.github/workflows/memory-watch.yml@v0.6.12
+    uses: LeanBytes/workflows-apple/.github/workflows/memory-watch.yml@v0.6.13
     secrets:
       # Only needed when file-jira-on-leak: true (a leak files a Jira ticket).
       JIRA_API_TOKEN:         ${{ secrets.JIRA_API_TOKEN }}
+      # Only when github.token cannot read a submodule (README).
+      # SUBMODULES_TOKEN:       ${{ secrets.SUBMODULES_TOKEN }}
       # Only when consuming a PRIVATE fork of workflows-apple.
       # SHARED_WORKFLOWS_TOKEN: ${{ secrets.SHARED_WORKFLOWS_TOKEN }}
     with:

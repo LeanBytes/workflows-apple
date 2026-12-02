@@ -18,7 +18,8 @@
 # Optional vars (only when file-jira-on-failure): JIRA_BASE_URL, JIRA_PROJECT_KEY,
 #   JIRA_USER_EMAIL, JIRA_ISSUE_TYPE, JIRA_BOARD_ID.
 # Optional secrets: JIRA_API_TOKEN (when file-jira-on-failure), SHARED_WORKFLOWS_TOKEN
-#   (when consuming a PRIVATE fork of workflows-apple).
+#   (when consuming a PRIVATE fork of workflows-apple), SUBMODULES_TOKEN (fetches
+#   the submodules when github.token cannot read one of them).
 # ─────────────────────────────────────────────────────────────────────────────
 name: _test
 
@@ -119,6 +120,8 @@ on:
     secrets:
       JIRA_API_TOKEN:         { required: false }
       SHARED_WORKFLOWS_TOKEN: { required: false }
+      # A submodule github.token cannot read; see fetch-submodules.sh.
+      SUBMODULES_TOKEN:       { required: false }
 
 permissions:
   contents: read
@@ -193,7 +196,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          submodules: true
+          submodules: ${{ secrets.SUBMODULES_TOKEN == '' }}   # set: "Fetch submodules" fetches them
           lfs: ${{ inputs.lfs }}
 
       - name: Checkout shared scripts
@@ -203,6 +206,15 @@ jobs:
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
           path: .shared-ci
           token: ${{ secrets.SHARED_WORKFLOWS_TOKEN || github.token }}
+
+      # A submodule github.token cannot read (a private repository of another
+      # owner) comes with SUBMODULES_TOKEN: Checkout leaves the submodules out
+      # when it is set, and this fetches them without writing it to disk.
+      - name: Fetch submodules
+        shell: bash
+        env:
+          SUBMODULES_TOKEN: ${{ secrets.SUBMODULES_TOKEN }}
+        run: bash .shared-ci/.github/scripts/fetch-submodules.sh
 
       - name: Pre-build cache
         if: inputs.pre-build-cache-path != ''
