@@ -16,7 +16,7 @@
 #       types: [opened, synchronize]
 #   jobs:
 #     pr:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.13
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-pr.yml@v0.6.14
 # ─────────────────────────────────────────────────────────────────────────────
 name: distribute-pr
 
@@ -352,7 +352,7 @@ jobs:
   test:
     if: inputs.run-tests
     needs: discover
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.14
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}

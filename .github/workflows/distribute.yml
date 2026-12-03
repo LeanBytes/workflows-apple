@@ -41,7 +41,7 @@
 #         force: { description: "Build even if nothing changed", type: boolean, default: false }
 #   jobs:
 #     distribute:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.13
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.14
 #       with:
 #         force: ${{ inputs.force || false }}
 #       secrets:
@@ -111,6 +111,10 @@ on:
         description: "Publish job needs macOS for altool + Sparkle generate_appcast"
         type: string
         default: '["self-hosted","macOS"]'
+      environment:
+        description: "The app repo's environment for the build and publish jobs, so its secrets reach them (e.g. release, limited to main and release tags). Never prepare or the tests. Keep passing the secrets in the shell: GitHub hands an environment secret on only by name. Empty: none."
+        type: string
+        default: ""
       lfs:
         description: "Pull the caller repo's git LFS files on build checkouts. Off by default."
         type: boolean
@@ -291,7 +295,7 @@ jobs:
   test:
     if: inputs.run-tests
     needs: prepare
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.14
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
@@ -326,7 +330,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.14
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -348,6 +352,7 @@ jobs:
       extra-xcodebuild-args: ${{ inputs.extra-xcodebuild-args }}
       lfs: ${{ inputs.lfs }}
       artifact-retention-days: ${{ inputs.artifact-retention-days }}
+      environment: ${{ inputs.environment }}
     secrets:
       APPLE_DISTR_P12_BASE64:  ${{ matrix.leg.cert-secret != '' && secrets[matrix.leg.cert-secret] || secrets.APPLE_DISTR_P12_BASE64 }}
       APPLE_DISTR_PASSWORD:    ${{ matrix.leg.cert-password-secret != '' && secrets[matrix.leg.cert-password-secret] || secrets.APPLE_DISTR_PASSWORD }}
@@ -365,7 +370,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.14
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -384,6 +389,7 @@ jobs:
       extra-xcodebuild-args: ${{ inputs.extra-xcodebuild-args }}
       lfs: ${{ inputs.lfs }}
       artifact-retention-days: ${{ inputs.artifact-retention-days }}
+      environment: ${{ inputs.environment }}
     secrets:
       APPLE_DISTR_P12_BASE64:  ${{ matrix.leg.cert-secret != '' && secrets[matrix.leg.cert-secret] || secrets.APPLE_DISTR_P12_BASE64 }}
       APPLE_DISTR_PASSWORD:    ${{ matrix.leg.cert-password-secret != '' && secrets[matrix.leg.cert-password-secret] || secrets.APPLE_DISTR_PASSWORD }}
@@ -403,7 +409,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.14
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -425,6 +431,7 @@ jobs:
       extra-xcodebuild-args: ${{ inputs.extra-xcodebuild-args }}
       lfs: ${{ inputs.lfs }}
       artifact-retention-days: ${{ inputs.artifact-retention-days }}
+      environment: ${{ inputs.environment }}
     secrets:
       DEVELOPER_ID_P12_BASE64: ${{ matrix.leg.cert-secret != '' && secrets[matrix.leg.cert-secret] || secrets.DEVELOPER_ID_P12_BASE64 }}
       DEVELOPER_ID_PASSWORD:   ${{ matrix.leg.cert-password-secret != '' && secrets[matrix.leg.cert-password-secret] || secrets.DEVELOPER_ID_PASSWORD }}
@@ -453,6 +460,8 @@ jobs:
     # off the self-hosted Mac". Unset is '' (falsy), so the input is the default.
     runs-on: ${{ vars.RUNS_ON_PUBLISH || fromJSON(inputs.runs-on-publish) }}
     timeout-minutes: 30
+    # The app's environment, so its secrets reach this job. Empty: none.
+    environment: ${{ inputs.environment }}
     env:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
       LEGS_JSON: ${{ needs.prepare.outputs.legs }}

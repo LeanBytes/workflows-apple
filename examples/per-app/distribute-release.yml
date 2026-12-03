@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   release:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.14
     secrets:
       APPLE_DISTR_P12_BASE64:         ${{ secrets.APPLE_DISTR_P12_BASE64 }}   # App Store legs
       APPLE_DISTR_PASSWORD:           ${{ secrets.APPLE_DISTR_PASSWORD }}
@@ -57,4 +57,5 @@ jobs:
     #   create-discussion: true          # opt-in; needs Discussions + the exact category
     #   attach-release-assets: false     # skip GitHub-Release asset upload (S3 keeps the DMG/ZIP) — saves budget
     #   appcast-downloads-from-github: true  # new Sparkle items download from the GitHub Release, not S3; public repos (README). Set it in the distribute shell too
+    #   environment: release             # the build and publish jobs run in this environment, for its secrets; keep the secrets: list (README)
     #   artifact-retention-days: 30      # keep uploaded build artifacts longer than the 7-day default
