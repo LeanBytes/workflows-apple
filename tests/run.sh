@@ -528,6 +528,38 @@ for f in _build-ios _build-mac-store _build-mac-direct; do
 done
 
 echo
+echo "== environment: the jobs that sign or publish, never prepare, the tests or a PR =="
+# An app can keep its secrets in an environment limited to main and its release
+# tags. A job that calls a reusable workflow can't name one, so the jobs here do:
+# each build job and each publish job, and nothing a pull request runs.
+python3 - "$W" <<'PYE' || FAIL=1
+import glob, json, os, subprocess, sys
+load = lambda p: json.loads(subprocess.run(["yq", "-o=json", ".", p], capture_output=True, text=True, check=True).stdout)
+WANT = "${{ inputs.environment }}"
+SIGNERS = {"_build-ios.yml": "build", "_build-mac-store.yml": "build", "_build-mac-direct.yml": "build",
+           "distribute.yml": "publish", "distribute-release.yml": "publish-release", "distribute-alpha.yml": "publish-alpha"}
+bad = []
+for p in sorted(glob.glob(f"{sys.argv[1]}/*.yml")):
+    f, doc = os.path.basename(p), load(p)
+    ins = ((doc.get("on") or {}).get("workflow_call") or {}).get("inputs") or {}
+    if f in SIGNERS and (ins.get("environment") or {}).get("default") != "":
+        bad.append(f"{f}: no 'environment' input that defaults to none")
+    if f not in SIGNERS and "environment" in ins:
+        bad.append(f"{f}: takes an environment, which only the workflows that sign or publish may")
+    for j, job in (doc.get("jobs") or {}).items():
+        if j == SIGNERS.get(f):
+            if job.get("environment") != WANT:
+                bad.append(f"{f}:{j} does not run in the caller's environment")
+        elif "environment" in job:
+            bad.append(f"{f}:{j} names an environment: only the jobs that sign or publish may")
+        if "/_build-" in job.get("uses", "") and (job.get("with") or {}).get("environment") != WANT:
+            bad.append(f"{f}:{j} does not pass the environment on")
+for b in bad: print(f"  FAIL: {b}")
+if not bad: print("  ok  : every build and publish job runs in the caller's environment; prepare, the tests and the PR jobs never do")
+sys.exit(1 if bad else 0)
+PYE
+
+echo
 echo "== submodules: SUBMODULES_TOKEN fetches them, and nothing keeps it =="
 # github.token cannot read a private submodule of another owner (MacPacker's
 # test archives). With SUBMODULES_TOKEN set, every checkout that fetches

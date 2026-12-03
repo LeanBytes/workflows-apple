@@ -98,6 +98,11 @@ on:
         type: string
         default: '["self-hosted","macOS"]'
 
+      environment:
+        description: "The app repo's environment this job runs in, so its secrets reach the job (e.g. release). Empty: none."
+        type: string
+        default: ""
+
       # ── Checkout ───────────────────────────────────────────────────────────
       lfs:
         description: "Pull the caller repo's git LFS files on checkout (e.g. an LFS-tracked model). Off by default."
@@ -173,6 +178,9 @@ jobs:
     # off the self-hosted Mac". Unset is '' (falsy), so the input is the default.
     runs-on: ${{ vars.RUNS_ON_BUILD_MAC_DIRECT || fromJSON(inputs.runs-on) }}
     timeout-minutes: ${{ inputs.job-timeout-minutes }}
+    # The app's environment, so its secrets reach this job: GitHub refuses
+    # `environment` on a job that calls a reusable workflow. Empty: none.
+    environment: ${{ inputs.environment }}
 
     # Set once at the job level; every build-direct.sh phase reads these. The
     # script reconstructs all paths from this env, so each step (a separate

@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   alpha:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-alpha.yml@v0.6.13
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-alpha.yml@v0.6.14
     # The same list as distribute.yml, minus Sparkle and Jira.
     secrets:
       APPLE_DISTR_P12_BASE64:         ${{ secrets.APPLE_DISTR_P12_BASE64 }}
@@ -68,6 +68,7 @@ jobs:
       # runners default to self-hosted macOS; override to hosted here:
       # runs-on-build-mac-direct: '"macos-26"'
       # runs-on-publish: '"macos-26"'
+      # environment: alpha            # an environment whose branch rule allows the alpha's branch (README)
       # pre-build-cache-path: FlowMoose/Models/ggml-base.bin
       # pre-build-cache-key: whisper-base-model-v1
       # pre-build-script: .ci/download-whisper-model.sh
