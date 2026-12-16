@@ -112,10 +112,9 @@ grep -qF 'SINCE: ${{ steps.since.outputs.since }}' "$DWF" \
   && grep -qF 'actions/workflows/$wf/runs?branch=main&status=success' "$DWF" \
   && pass "plan compares against the last successful run on main" \
   || { echo "  FAIL: distribute.yml must pass the last successful run's head to products.py plan as SINCE"; FAIL=1; }
-for f in "$DWF" "$ROOT/examples/per-app/distribute.yml"; do
-  grep -qE '^  actions: read' "$f" && pass "$(basename "$(dirname "$f")")/$(basename "$f") grants actions: read" \
-    || { echo "  FAIL: $f must grant 'actions: read' — without it the runs list answers 403"; FAIL=1; }
-done
+# The example shell grants it in its job; the wiring check below holds it to that.
+grep -qE '^  actions: read' "$DWF" && pass "distribute.yml asks for actions: read" \
+  || { echo "  FAIL: $DWF must ask for 'actions: read' — without it the runs list answers 403"; FAIL=1; }
 grep -rqE "CHANGED_PRODUCTS|force-beta|plan-beta" "$ROOT/.github" \
   && { echo "  FAIL: a retired name (CHANGED_PRODUCTS / force-beta / plan-beta) is still referenced"; FAIL=1; } \
   || pass "no stale CHANGED_PRODUCTS / force-beta / plan-beta references"
@@ -393,8 +392,14 @@ def load(p):
 wf = {os.path.basename(p): load(p) for p in glob.glob(f"{root}/.github/workflows/*.yml")}
 callers = list(wf.items()) + [(f"examples/{os.path.basename(p)}", load(p))
                               for p in glob.glob(f"{root}/examples/per-app/*.yml")]
+LEVEL = {"none": 0, "read": 1, "write": 2}
+def level(block, scope):  # a permissions map, or read-all / write-all
+    return LEVEL[block.split("-")[0]] if isinstance(block, str) else LEVEL[block.get(scope, "none")]
 bad, calls = [], 0
 for cname, doc in callers:
+    # OpenSSF Scorecard flags write access granted at the top of a workflow.
+    if cname.startswith("examples/") and "write" in str(doc.get("permissions")):
+        bad.append(f"{cname} grants write access at the top; grant it in the job")
     for jname, job in (doc.get("jobs") or {}).items():
         m = re.match(r"LeanBytes/workflows-apple/\.github/workflows/([\w.-]+\.yml)@", job.get("uses", ""))
         if not m:
@@ -404,6 +409,16 @@ for cname, doc in callers:
         if callee not in wf:
             bad.append(f"{cname}:{jname} calls {callee}, which does not exist")
             continue
+        # GitHub refuses the whole run, before any job starts, when a called job
+        # asks for more than the calling job grants.
+        have = job.get("permissions", doc.get("permissions"))
+        if have is None:
+            bad.append(f"{cname}:{jname} grants no permissions, so the repo's default decides what {callee} gets")
+        else:
+            for cj, cjob in (wf[callee].get("jobs") or {}).items():
+                for scope, v in cjob.get("permissions", wf[callee].get("permissions") or {}).items():
+                    if level(have, scope) < LEVEL[v]:
+                        bad.append(f"{cname}:{jname} → {callee}: job '{cj}' asks for {scope}: {v}, which the caller doesn't grant")
         wc = (wf[callee].get("on") or {}).get("workflow_call") or {}
         ins, secs = wc.get("inputs") or {}, wc.get("secrets") or {}
         given_in = job.get("with") or {}
@@ -891,6 +906,7 @@ MIN = {            # first major running on node24
     "actions/cache/save": 5,
     "actions/upload-artifact": 7,
     "actions/download-artifact": 8,
+    "actions/attest": 3,
 }
 bad = []
 seen = set()
@@ -1009,14 +1025,14 @@ ON = "if: inputs.appcast-downloads-from-github\n"
 OFF = "!inputs.appcast-downloads-from-github }}\n"
 WANT = {
     "distribute.yml": ("publish",
-        ["Upload DMG + ZIP to S3 (per direct leg)", "Download Sparkle", "Update Sparkle beta appcast (per direct leg)",
+        ["Upload DMG + ZIP to S3 (per direct leg)", "Attest DMG + ZIP", "Download Sparkle", "Update Sparkle beta appcast (per direct leg)",
          "Push beta tag + create pre-release (per direct product)", "Write summary", "Cleanup"],
-        ["Upload DMG + ZIP to S3 (per direct leg)", "Push beta tag + create pre-release, before the appcast (per direct product)",
+        ["Upload DMG + ZIP to S3 (per direct leg)", "Attest DMG + ZIP", "Push beta tag + create pre-release, before the appcast (per direct product)",
          "Download Sparkle", "Update Sparkle beta appcast (per direct leg)", "Write summary", "Cleanup"]),
     "distribute-release.yml": ("publish-release",
-        ["Upload DMG + ZIP to S3", "Upload Changelog.json to S3", "Download Sparkle", "Update Sparkle stable appcast",
+        ["Upload DMG + ZIP to S3", "Upload Changelog.json to S3", "Attest DMG + ZIP", "Download Sparkle", "Update Sparkle stable appcast",
          "Create GitHub Release", "Attach DMG + ZIP to GH Release", "Write release summary", "Cleanup"],
-        ["Upload DMG + ZIP to S3", "Upload Changelog.json to S3", "Create GitHub Release + attach DMG + ZIP, before the appcast",
+        ["Upload DMG + ZIP to S3", "Upload Changelog.json to S3", "Attest DMG + ZIP", "Create GitHub Release + attach DMG + ZIP, before the appcast",
          "Download Sparkle", "Update Sparkle stable appcast", "Write release summary", "Cleanup"]),
 }
 bad = []
@@ -1064,6 +1080,41 @@ if not bad:
 sys.exit(1 if bad else 0)
 PYORDER
 
+echo
+echo "== attestations: the publish job signs the DMG + ZIP, and no other job can =="
+python3 - "$W" <<'PYATT' || FAIL=1
+import json, re, subprocess, sys
+bad = []
+for f, job in (("distribute.yml", "publish"), ("distribute-release.yml", "publish-release")):
+    doc = json.loads(subprocess.run(["yq", "-o=json", ".", f"{sys.argv[1]}/{f}"], capture_output=True, text=True, check=True).stdout)
+    # The build jobs run the app's own code: a pre-build script or a SwiftPM
+    # plugin must not be able to mint a signing token.
+    bad += [f"{f}: '{j}' can mint an OIDC token" for j, d in doc["jobs"].items()
+            if j != job and "id-token" in d.get("permissions", doc.get("permissions") or {})]
+    perms = doc["jobs"][job].get("permissions") or {}
+    if perms.get("id-token") != "write" or perms.get("attestations") != "write":
+        bad.append(f"{f}: '{job}' needs id-token: write and attestations: write")
+    steps = doc["jobs"][job]["steps"]
+    att = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/attest@")]
+    if len(att) != 1:
+        bad.append(f"{f}: '{job}' has {len(att)} attest steps, not one")
+        continue
+    cond = steps[att[0]].get("if", "")
+    # A private repo needs Enterprise Cloud for attestations; without it the step fails the publish.
+    if steps[att[0]].get("id") != "attest" or "github.event.repository.private == false" not in cond \
+            or "needs.build-mac-direct.result == 'success'" not in cond:
+        bad.append(f"{f}: the attest step needs id 'attest' and must run only for a Direct build in a public repo: {cond}")
+    for i, s in enumerate(steps):
+        if re.search(r"github-release\.sh (attach|beta)(\s|$)", s.get("run", "")) and (
+                i < att[0] or (s.get("env") or {}).get("ATTESTATION_BUNDLE") != "${{ steps.attest.outputs.bundle-path }}"):
+            bad.append(f"{f}: '{s['name']}' uploads the assets without the attestation")
+for b in bad:
+    print(f"  FAIL: {b}")
+if not bad:
+    print("  ok  : only the publish jobs can sign, public repos only, and every upload of the DMG + ZIP takes the attestation")
+sys.exit(1 if bad else 0)
+PYATT
+
 GR="$ROOT/.github/scripts/github-release.sh"
 T=$(mktemp -d); mkdir -p "$T/bin" "$T/work"
 for d in app pro; do
@@ -1110,8 +1161,16 @@ gr "$GR" attach v1.0.0 nothing-built
 is "attach: no assets, nothing to upload" ""
 gr "$GR" attach v1.0.0 app
 is "attach: uploads, also on a re-run" "gh release upload;"
-grep -qF 'gh release upload v1.0.0 --repo acme/app --clobber ./artifacts/mac-direct/mac-direct-build-app-macos-direct/app.dmg ./artifacts/mac-direct/mac-direct-build-app-macos-direct/app.zip' "$T/log" \
-  && pass "the upload clobbers, and takes the DMG and the ZIP" || bad "stable upload arguments: $(cat "$T/log")"
+A=./artifacts/mac-direct/mac-direct-build-app-macos-direct
+grep -qxF "gh release upload v1.0.0 --repo acme/app --clobber $A/app.dmg $A/app.zip $A/SHA256SUMS.txt" "$T/log" \
+  && pass "the upload clobbers, and takes the DMG, the ZIP and their checksums; no attestation without one" || bad "stable upload arguments: $(cat "$T/log")"
+{ [ "$(wc -l <"$A/SHA256SUMS.txt")" -eq 2 ] && ! grep -q / "$A/SHA256SUMS.txt" && (cd "$A" && shasum -a 256 -c SHA256SUMS.txt >/dev/null); } \
+  && pass "SHA256SUMS.txt names the DMG and the ZIP bare, so shasum -c passes in a download folder" || bad "SHA256SUMS.txt: $(cat "$A/SHA256SUMS.txt")"
+printf '{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}' >"$T/bundle.json"
+gr ATTESTATION_BUNDLE="$T/bundle.json" "$GR" attach v1.0.0 app
+{ grep -qxF "gh release upload v1.0.0 --repo acme/app --clobber $A/app.dmg $A/app.zip $A/SHA256SUMS.txt $A/app.sigstore.json" "$T/log" \
+    && cmp -s "$T/bundle.json" "$A/app.sigstore.json"; } \
+  && pass "the attestation goes up as <name>.sigstore.json, which Scorecard counts as a signature" || bad "attestation upload: $(cat "$T/log")"
 gr CREATE_DISCUSSION=true DISCUSSION_CATEGORY=News "$GR" stable v1.0.0
 grep -qF -- '--discussion-category News' "$T/log" && pass "stable: the opt-in discussion reaches gh" || bad "no --discussion-category: $(cat "$T/log")"
 
