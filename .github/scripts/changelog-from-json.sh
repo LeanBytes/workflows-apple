@@ -16,6 +16,11 @@
 #                     array that does not list PRODUCT are dropped; items
 #                     with no `products` apply to every product. Unset
 #                     (single-product callers) → no filtering.
+#   ISSUE_REFS_OUT    Optional file: the same notes with each item's GitHub
+#                     issues after its line, "(#489)", which GitHub links in a
+#                     release. `issues` may say "489" or "#489"; anything else
+#                     (a Jira key) stays out. Stdout never gets them: it feeds
+#                     the appcast, and Sparkle would show them as plain text.
 #
 # Output: Markdown on stdout. Bucketed into:
 #     ### New Features    (type: feat)
@@ -40,6 +45,10 @@
 
 set -euo pipefail
 
+# Emptied first, like the stdout a caller redirects, so a file from an earlier
+# run never passes for this one's notes.
+[ -z "${ISSUE_REFS_OUT:-}" ] || : >"$ISSUE_REFS_OUT"
+
 : "${CHANGELOG_PATH:?CHANGELOG_PATH is required}"
 : "${VERSION:?VERSION is required (exact marketing version, or the NEXT sentinel)}"
 
@@ -48,14 +57,16 @@ if [ ! -f "$CHANGELOG_PATH" ]; then
   exit 1
 fi
 
-CHANGELOG_PATH="$CHANGELOG_PATH" VERSION="$VERSION" PRODUCT="${PRODUCT:-}" python3 <<'PY'
+CHANGELOG_PATH="$CHANGELOG_PATH" VERSION="$VERSION" PRODUCT="${PRODUCT:-}" ISSUE_REFS_OUT="${ISSUE_REFS_OUT:-}" python3 <<'PY'
 import json
 import os
+import re
 import sys
 
 path = os.environ["CHANGELOG_PATH"]
 version = os.environ["VERSION"]
 product = os.environ.get("PRODUCT", "").strip()
+refs_out = os.environ.get("ISSUE_REFS_OUT", "")
 
 with open(path, "r", encoding="utf-8") as fh:
     data = json.load(fh)
@@ -119,10 +130,14 @@ for item in target.get("items") or []:
     title = ((item.get("title") or {}).get("en") or "").strip()
     if not title:
         continue
+    issues = item.get("issues") or []
+    if isinstance(issues, (str, int)):  # one bare value, not a list of them
+        issues = [issues]
+    refs = ["#" + m.group(1) for m in (re.fullmatch(r"#?(\d+)", str(i)) for i in issues) if m]
     type_ = (item.get("type") or "").strip().lower()
     for label, accepted in SECTIONS:
         if type_ in accepted:
-            buckets[label].append(title)
+            buckets[label].append((title, f" ({', '.join(refs)})" if refs else ""))
             break
     else:
         if type_ not in SILENT_DROP:
@@ -133,14 +148,15 @@ for item in target.get("items") or []:
                 f"{', '.join(t for _, a in SECTIONS for t in a)}."
             )
 
-rendered = []
-for label, _ in SECTIONS:
-    titles = buckets[label]
-    if not titles:
-        continue
-    body = "\n".join(f"* {t}" for t in titles)
-    rendered.append(f"### {label}\n{body}")
+def render(with_refs):
+    return "\n\n".join(
+        f"### {label}\n" + "\n".join(f"* {t}{r if with_refs else ''}" for t, r in buckets[label])
+        for label, _ in SECTIONS if buckets[label])
 
-if rendered:
-    print("\n\n".join(rendered))
+notes = render(False)
+if notes:
+    print(notes)
+    if refs_out:
+        with open(refs_out, "w", encoding="utf-8") as fh:
+            print(render(True), file=fh)
 PY

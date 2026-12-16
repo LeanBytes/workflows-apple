@@ -561,12 +561,14 @@ jobs:
           done < /tmp/legs.tsv
 
       # ── Release notes: each product's own inline changelog (versions[0]) ──
+      # notes-<id>.md for the appcast; release-notes-<id>.md, with each item's
+      # GitHub issues, for the pre-release, where GitHub links them.
       - name: Read release notes (per product)
         shell: bash
         run: |
           set -euo pipefail
           while IFS=$'\x1f' read -r id pname ver rtag; do
-            CHANGELOG_PATH="${PRODUCTS_DIR}/$id.json" VERSION="NEXT" \
+            CHANGELOG_PATH="${PRODUCTS_DIR}/$id.json" VERSION="NEXT" ISSUE_REFS_OUT="/tmp/release-notes-$id.md" \
               .shared-ci/.github/scripts/changelog-from-json.sh > "/tmp/notes-$id.md" || true
           done < /tmp/products.tsv
 
@@ -793,5 +795,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes-*.md /tmp/manifest-*.plist /tmp/legs.tsv /tmp/products.tsv
+          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes-*.md /tmp/release-notes-*.md /tmp/manifest-*.plist /tmp/legs.tsv /tmp/products.tsv
           rm -f ~/.appstoreconnect/private_keys/AuthKey_*.p8

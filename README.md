@@ -74,7 +74,7 @@ Each product is one **`Config/products/<id>.json`** in your app repo — its bui
 
 **Item types:** `feat` → New Features, `fix` → Bug Fixes, `core` → Improvements, `lang` → Localization, `release` → Announcements. `chore` is dropped silently (internal work); any other type is dropped too, but with a warning.
 
-**Optional `issues` field.** Each item may carry an `"issues"` **array of strings** — the Jira keys (`"MP-417"`) and/or GitHub issues (`"#98"`) the change traces back to. It's pure provenance: the pipeline and the app's What's New view **ignore** it.
+**Optional `issues` field.** Each item may carry an `"issues"` **array of strings** — the Jira keys (`"MP-417"`) and/or GitHub issues (`"#98"` or `"98"`) the change traces back to. The GitHub (pre-)release names the GitHub issues after the item's line, `* Fix the crash (#98)`, and GitHub links them. Jira keys stay out, and so do the appcast, where Sparkle would show the numbers as plain text, and the app's What's New view.
 
 **Tags mark ship moments.** The **primary** product — the one that omits `id` — uses **bare `v*`** tags; every other product is prefixed `<id>-v*`. The prefix is a git/CI identifier only; `CFBundleShortVersionString` is always the bare `X.Y.Z`. At most one product per repo may omit `id`.
 - `vX.Y.Z` / `<id>-vX.Y.Z` — the release, for **every** product: a version belongs to the software, not to a channel. You push it by hand; CI validates it against that product's `changelog.versions[0].version`, builds the Direct leg for the stable Sparkle feed and the App Store legs for TestFlight, from one commit with one build number, creates the GitHub Release, and from then on builds nothing more of that version.

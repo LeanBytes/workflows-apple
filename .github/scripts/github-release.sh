@@ -26,6 +26,9 @@
 #   PRODUCTS_TSV           default /tmp/products.tsv: id, product-name, version,
 #                          release-tag, \x1f-delimited
 #
+# Notes: /tmp/release-notes.md (stable) and /tmp/release-notes-<id>.md (beta),
+# changelog-from-json.sh's ISSUE_REFS_OUT, with each item's GitHub issues.
+#
 # Re-runs. With the release before the appcast, a failed appcast leaves the tag
 # and the release behind, and re-running the failed job is the way to finish:
 # `plan` compares against the -beta.N tag, so a new push builds only if it
@@ -84,9 +87,9 @@ cmd_attach() { # <tag> <product id>
 
 cmd_stable() { # <tag>
   if [ "${CREATE_DISCUSSION:-}" = "true" ] && [ -n "${DISCUSSION_CATEGORY:-}" ]; then
-    create_release "$1" /tmp/notes.md "Release $1" --discussion-category "$DISCUSSION_CATEGORY"
+    create_release "$1" /tmp/release-notes.md "Release $1" --discussion-category "$DISCUSSION_CATEGORY"
   else
-    create_release "$1" /tmp/notes.md "Release $1"
+    create_release "$1" /tmp/release-notes.md "Release $1"
   fi
 }
 
@@ -108,7 +111,7 @@ cmd_beta() {
       git tag -a "$rtag" -m "Beta $rtag"
       git push origin "$rtag"
     fi
-    create_release "$rtag" "/tmp/notes-$id.md" "Beta $rtag ($pname)" --prerelease
+    create_release "$rtag" "/tmp/release-notes-$id.md" "Beta $rtag ($pname)" --prerelease
     if [ "${ATTACH_ASSETS:-}" = "true" ]; then
       cmd_attach "$rtag" "$id"
     fi
