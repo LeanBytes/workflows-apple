@@ -41,7 +41,7 @@
 #         force: { description: "Build even if nothing changed", type: boolean, default: false }
 #   jobs:
 #     distribute:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.14
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
 #       with:
 #         force: ${{ inputs.force || false }}
 #       secrets:
@@ -295,7 +295,7 @@ jobs:
   test:
     if: inputs.run-tests
     needs: prepare
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.15
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
@@ -330,7 +330,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -370,7 +370,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -409,7 +409,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -552,12 +552,14 @@ jobs:
           done < /tmp/legs.tsv
 
       # ── Release notes: each product's own inline changelog (versions[0]) ──
+      # notes-<id>.md for the appcast; release-notes-<id>.md, with each item's
+      # GitHub issues, for the pre-release, where GitHub links them.
       - name: Read release notes (per product)
         shell: bash
         run: |
           set -euo pipefail
           while IFS=$'\x1f' read -r id pname ver rtag; do
-            CHANGELOG_PATH="${PRODUCTS_DIR}/$id.json" VERSION="NEXT" \
+            CHANGELOG_PATH="${PRODUCTS_DIR}/$id.json" VERSION="NEXT" ISSUE_REFS_OUT="/tmp/release-notes-$id.md" \
               .shared-ci/.github/scripts/changelog-from-json.sh > "/tmp/notes-$id.md" || true
           done < /tmp/products.tsv
 
@@ -765,5 +767,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes-*.md /tmp/manifest-*.plist /tmp/legs.tsv /tmp/products.tsv
+          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes-*.md /tmp/release-notes-*.md /tmp/manifest-*.plist /tmp/legs.tsv /tmp/products.tsv
           rm -f ~/.appstoreconnect/private_keys/AuthKey_*.p8

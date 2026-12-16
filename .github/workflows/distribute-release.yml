@@ -40,7 +40,7 @@
 #         - '!*-alpha.*'
 #   jobs:
 #     release:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.14
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.15
 #       secrets:
 #         DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
 #         # …
@@ -219,7 +219,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -259,7 +259,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -298,7 +298,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.14
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.15
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -431,13 +431,15 @@ jobs:
             done
 
       # ── Release notes from the target product's inline changelog ──────────
+      # notes.md for the appcast; release-notes.md, with each item's GitHub
+      # issues, for the GitHub Release, where GitHub links them.
       - name: Read release notes from the product changelog
         shell: bash
         run: |
           set -euo pipefail
-          CHANGELOG_PATH="${PRODUCTS_DIR}/${TARGET_ID}.json" VERSION="$VERSION" \
+          CHANGELOG_PATH="${PRODUCTS_DIR}/${TARGET_ID}.json" VERSION="$VERSION" ISSUE_REFS_OUT=/tmp/release-notes.md \
             .shared-ci/.github/scripts/changelog-from-json.sh > /tmp/notes.md || : > /tmp/notes.md
-          echo "Notes ($(wc -c < /tmp/notes.md) bytes):"; cat /tmp/notes.md
+          echo "Notes ($(wc -c < /tmp/release-notes.md) bytes):"; cat /tmp/release-notes.md
 
       # ── GATE 1: TestFlight upload (every app-store leg, iPhone and Mac) ───
       # First, so a rejected upload stops the release before Direct moves.
@@ -624,5 +626,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes.md /tmp/cl-*.json /tmp/legs.tsv
+          rm -rf /tmp/sparkle /tmp/sparkle.tar.xz /tmp/appcast-* /tmp/notes.md /tmp/release-notes.md /tmp/cl-*.json /tmp/legs.tsv
           rm -f ~/.appstoreconnect/private_keys/AuthKey_*.p8
