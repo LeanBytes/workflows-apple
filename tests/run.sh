@@ -730,6 +730,37 @@ grep -q "l10n" "$SUM" && pass "unknown type reaches \$GITHUB_STEP_SUMMARY" \
 grep -q "::warning::" <<<"$OUT" && { echo "  FAIL: a warning reached stdout — stdout is the release notes"; FAIL=1; } \
   || pass "warnings never touch stdout"
 
+# The GitHub (pre-)release names each item's GitHub issues, which GitHub links;
+# the appcast (stdout) doesn't, since Sparkle would show them as plain text.
+cat > /tmp/cl-refs.json <<'JSON'
+{"versions":[{"version":"1.0.0","items":[
+  {"type":"feat","title":{"en":"Open"},"issues":["489"]},
+  {"type":"fix","title":{"en":"Two"},"issues":["#468","471"]},
+  {"type":"fix","title":{"en":"Jira"},"issues":["LB-569"]},
+  {"type":"fix","title":{"en":"Bare"},"issues":"52"},
+  {"type":"fix","title":{"en":"None"},"issues":[]}
+]}]}
+JSON
+REFS=/tmp/cl-refs.md
+OUT="$(CHANGELOG_PATH=/tmp/cl-refs.json VERSION=1.0.0 ISSUE_REFS_OUT="$REFS" bash "$CL" 2>/dev/null)"
+[ "$(cat "$REFS")" = $'### New Features\n* Open (#489)\n\n### Bug Fixes\n* Two (#468, #471)\n* Jira\n* Bare (#52)\n* None' ] \
+  && pass "ISSUE_REFS_OUT: each GitHub issue after its line, \"489\" and \"#489\" alike; Jira keys stay out" \
+  || { echo "  FAIL: notes with issues: $(cat "$REFS")"; FAIL=1; }
+grep -q "(#" <<<"$OUT" && { echo "  FAIL: issue numbers reached stdout, the appcast's notes"; FAIL=1; } \
+  || pass "stdout, the appcast's notes, stays without them"
+echo stale > "$REFS"
+CHANGELOG_PATH=/tmp/cl-refs.json VERSION=9.9.9 ISSUE_REFS_OUT="$REFS" bash "$CL" >/dev/null 2>&1
+[ ! -s "$REFS" ] && pass "no notes for the version: the file is emptied, never left from an earlier run" \
+  || { echo "  FAIL: ISSUE_REFS_OUT kept '$(cat "$REFS")'"; FAIL=1; }
+# Each orchestrator writes the file github-release.sh reads.
+for pair in 'distribute.yml:/tmp/release-notes-$id.md' 'distribute-release.yml:/tmp/release-notes.md'; do
+  f=${pair%%:*} p=${pair#*:}
+  grep -qF "ISSUE_REFS_OUT=\"$p\"" "$W/$f" || grep -qF "ISSUE_REFS_OUT=$p " "$W/$f" || { echo "  FAIL: $f doesn't write $p"; FAIL=1; continue; }
+  grep -qF "$p" "$ROOT/.github/scripts/github-release.sh" && pass "$f writes $p, which github-release.sh reads" \
+    || { echo "  FAIL: github-release.sh doesn't read $p"; FAIL=1; }
+done
+rm -f /tmp/cl-refs.json "$REFS"
+
 echo
 echo "== timeouts: the build ceilings are callable, not literals =="
 # Parameterising the job ceiling alone would be a trap: the Archive step's own
@@ -1114,6 +1145,13 @@ grep -qF 'gh release upload v1.0.0 --repo acme/app --clobber ./artifacts/mac-dir
   && pass "the upload clobbers, and takes the DMG and the ZIP" || bad "stable upload arguments: $(cat "$T/log")"
 gr CREATE_DISCUSSION=true DISCUSSION_CATEGORY=News "$GR" stable v1.0.0
 grep -qF -- '--discussion-category News' "$T/log" && pass "stable: the opt-in discussion reaches gh" || bad "no --discussion-category: $(cat "$T/log")"
+# The notes with the issues, not the appcast's.
+printf '* Open (#489)\n' > /tmp/release-notes.md; printf '* Open (#489)\n' > /tmp/release-notes-pro.md
+gr "$GR" stable v1.0.0
+grep -qF -- '--notes-file /tmp/release-notes.md' "$T/log" && pass "stable: the release takes the notes with the issues" || bad "stable notes: $(cat "$T/log")"
+gr ATTACH_ASSETS=false "$GR" beta
+grep -qF -- '--notes-file /tmp/release-notes-pro.md' "$T/log" && pass "beta: so does each product's pre-release" || bad "beta notes: $(cat "$T/log")"
+rm -f /tmp/release-notes.md /tmp/release-notes-pro.md
 
 gr ATTACH_ASSETS=true "$GR" beta
 is "beta, off: tag, push, create, upload; a product without a tag is skipped" "git tag;git push;gh release create;gh release upload;"
