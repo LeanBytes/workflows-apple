@@ -34,7 +34,7 @@ jobs:
       discussions: write    # the opt-in create-discussion
       id-token: write       # sign the DMG + ZIP (an artifact attestation; public repos)
       attestations: write   # store that attestation with the repo
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.16
     secrets:
       APPLE_DISTR_P12_BASE64:         ${{ secrets.APPLE_DISTR_P12_BASE64 }}   # App Store legs
       APPLE_DISTR_PASSWORD:           ${{ secrets.APPLE_DISTR_PASSWORD }}

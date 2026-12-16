@@ -44,7 +44,7 @@ jobs:
       actions: read         # find the last successful run, the reference for App Store and Ad Hoc builds
       id-token: write       # sign a Direct build's DMG + ZIP (an artifact attestation; public repos)
       attestations: write   # store that attestation with the repo
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
     # `secrets: inherit` only works same-org; the explicit list works universally.
     # One list for every app: a secret a leg doesn't use is simply never read.
     # No provisioning profiles — the App Store Connect key downloads them.

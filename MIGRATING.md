@@ -41,7 +41,7 @@ Every shell pinned to workflows-macos v0.5.9 or older runs that repo's main scri
 
 ## From workflows-apple v0.6
 
-**Every app, from v0.6.15:** the `distribute.yml` and `distribute-release.yml` shells grant `id-token: write` and `attestations: write`. The publish job uses them to sign a Direct build's DMG + ZIP with an artifact attestation, which goes up to the GitHub (pre-)release with a `SHA256SUMS.txt` (see the README, [shell workflows](README.md#5-drop-in-the-four-shell-workflows)). GitHub checks a called workflow's permissions before a run starts, so a shell without them fails at once, in a private repo too, where nothing is signed. Grant them in the job and keep only read access at the top, where OpenSSF Scorecard flags write access. The templates do both:
+**Every app, from v0.6.16:** the `distribute.yml` and `distribute-release.yml` shells grant `id-token: write` and `attestations: write`. The publish job uses them to sign a Direct build's DMG + ZIP with an artifact attestation, which goes up to the GitHub (pre-)release with a `SHA256SUMS.txt` (see the README, [shell workflows](README.md#5-drop-in-the-four-shell-workflows)). GitHub checks a called workflow's permissions before a run starts, so a shell without them fails at once, in a private repo too, where nothing is signed. Grant them in the job and keep only read access at the top, where OpenSSF Scorecard flags write access. The templates do both:
 
 ```yaml
 permissions:
@@ -54,7 +54,7 @@ jobs:
       actions: read           # in distribute-release.yml: discussions: write
       id-token: write
       attestations: write
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
 ```
 
 The alpha shell needs nothing new. Its template grants `contents: write` in the job too.
@@ -78,14 +78,14 @@ In v0.6.8 the tag is the release for every product. It builds the Direct and App
 
 **Shipping changes:** push the tag first, then submit the tag's build. See [From push to App Store review](#from-push-to-app-store-review).
 
-Apart from v0.6.15's permissions, a product with only Direct or Ad Hoc legs changes nothing.
+Apart from v0.6.16's permissions, a product with only Direct or Ad Hoc legs changes nothing.
 
 ## From workflows-macos v0.6
 
-Same code, new address. In every shell, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.15`:
+Same code, new address. In every shell, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.16`:
 
 ```yaml
-uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
 ```
 
 Product files, inputs and variables stay as they are. In the first run, **Checkout shared scripts** names `LeanBytes/workflows-apple`. Then follow [From workflows-apple v0.6](#from-workflows-apple-v06): two permissions for every app, and the release shell change for a product with an App Store leg.
@@ -203,10 +203,10 @@ Keep `id` as it was. An empty or missing `id` keeps the bare `vX.Y.Z` and `vX.Y.
 
 The quickest route is to copy the four templates from [`examples/per-app/`](examples/per-app/) and re-apply your own inputs.
 
-- **`distribute-beta.yml` becomes `distribute.yml`.** Rename your shell file too, and point `uses:` at `LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15`.
+- **`distribute-beta.yml` becomes `distribute.yml`.** Rename your shell file too, and point `uses:` at `LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16`.
   - Its `workflow_dispatch` input `force-beta` is now `force`.
   - Its `permissions` add `actions: read`: an app without a Direct leg compares against the last successful run.
-- **`distribute-pr.yml`, `distribute-release.yml`, `distribute-alpha.yml`, `nightly-tests.yml`, `nightly-memory-watch.yml`** keep their names. Point them at `LeanBytes/workflows-apple` and `@v0.6.15`.
+- **`distribute-pr.yml`, `distribute-release.yml`, `distribute-alpha.yml`, `nightly-tests.yml`, `nightly-memory-watch.yml`** keep their names. Point them at `LeanBytes/workflows-apple` and `@v0.6.16`.
 - **`distribute.yml` and `distribute-release.yml` grant their permissions in the job**, with `id-token: write` and `attestations: write` added, as in [From workflows-apple v0.6](#from-workflows-apple-v06).
 
 Inputs that changed:
@@ -266,7 +266,7 @@ jobs:
       actions: read
       id-token: write
       attestations: write
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
     with:
       force: ${{ inputs.force || false }}
       runs-on-build-mac-direct: '"macos-26"'
