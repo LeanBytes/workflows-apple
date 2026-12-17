@@ -35,12 +35,15 @@ on:
         required: false
         default: ""
 
+# Write access only in the job that needs it: OpenSSF Scorecard flags it at the top.
 permissions:
-  contents: write          # push the <prefix><base>-alpha.<N> tag
+  contents: read
 
 jobs:
   alpha:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-alpha.yml@v0.6.15
+    permissions:
+      contents: write       # push the <prefix><base>-alpha.<N> tag
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-alpha.yml@v0.6.16
     # The same list as distribute.yml, minus Sparkle and Jira.
     secrets:
       APPLE_DISTR_P12_BASE64:         ${{ secrets.APPLE_DISTR_P12_BASE64 }}

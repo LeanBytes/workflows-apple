@@ -6,7 +6,7 @@ Reusable GitHub Actions workflows for Apple app distribution: **iPhone and iPad*
 
 Adding a new app means: dropping one `Config/products/<id>.json` per product in your repo, setting the team's secrets once (certificates + one App Store Connect key) plus two S3 vars, creating one provisioning profile per bundle ID in the developer portal, and copying four **trigger-only** shell workflows into `.github/workflows/` (they *discover* your products — no `products` input). No build/sign/notarize/upload code lives in the consumer repo, and no provisioning profile is ever stored in GitHub.
 
-> **Moved in v0.6.5:** this repo used to be `LeanBytes/workflows-macos`. GitHub doesn't forward `uses:` lines to a renamed repo, so this is a new repo, not a rename. In your shells, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.15`; nothing else changes. Tags up to v0.6.4 and the v0.5.x fixes stay in workflows-macos and keep working.
+> **Moved in v0.6.5:** this repo used to be `LeanBytes/workflows-macos`. GitHub doesn't forward `uses:` lines to a renamed repo, so this is a new repo, not a rename. In your shells, change `LeanBytes/workflows-macos` to `LeanBytes/workflows-apple` and the tag to `@v0.6.16`, then follow [From workflows-apple v0.6](MIGRATING.md#from-workflows-apple-v06). Tags up to v0.6.4 and the v0.5.x fixes stay in workflows-macos and keep working.
 
 > **v0.6.0 (breaking):** iOS joined (it used to live in `LeanBytes/workflows-ios`), the product file names its platforms, profiles come from App Store Connect, `distribute-beta.yml` became `distribute.yml`, and App Store builds no longer get tags. See [MIGRATING.md](MIGRATING.md) for every path from v0.3, v0.4, v0.5 and workflows-ios. Pin v0.6.5, never v0.6.0: until v0.6.1 (and v0.5.10), every tag checked out main's shared scripts instead of its own (#34), and until v0.6.2 (and v0.5.11) no Tuist install honored the app's pin (#39).
 
@@ -250,7 +250,7 @@ Copy from [`examples/per-app/`](examples/per-app/) — the same files serve ever
 - `distribute-release.yml` — your version tag.
 - `distribute-alpha.yml` — by hand, from any branch.
 
-Pin the `uses:` line to a tag (`@v0.6.15`), not `@main`. Uncomment per-app inputs as needed.
+Pin the `uses:` line to a tag (`@v0.6.16`), not `@main`. Uncomment per-app inputs as needed.
 
 **On secret passing.** GitHub Actions' `secrets: inherit` only crosses repository boundaries *within the same org/enterprise*, and it hands the shared workflow every secret the repo can see. The example shells list each secret explicitly, which works in every configuration and passes only what is used. Keep that block as-is.
 
@@ -272,7 +272,12 @@ The release run builds the product's Direct leg and every App Store leg, so the 
 
 Without a Direct leg, the run ends with a GitHub Release that has notes and no assets. A product with only Ad Hoc legs builds nothing on its tag.
 
-**GH (pre-)release titles + assets.** The title matches the tag. By default a Direct build's DMG + ZIP are attached to its release; set **`attach-release-assets: false`** to skip that and **save GitHub storage/bandwidth** — the DMG/ZIP still go to S3 (where the appcast points).
+**GH (pre-)release titles + assets.** The title matches the tag. By default a Direct build's DMG + ZIP are attached to its release, and with them:
+- **`SHA256SUMS.txt`**, their checksums under bare names: `shasum -a 256 -c SHA256SUMS.txt` in the download folder checks them. Sites that rate downloads look for such a file; GitHub's own digest per asset doesn't count there.
+- **`<name>.sigstore.json`**, in a public repo: the bundle of an [artifact attestation](https://docs.github.com/en/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) of the DMG + ZIP, signed through Sigstore with the run's OIDC token, so there is no key to keep. OpenSSF Scorecard counts it as the release's signature. Anyone checks a download with `gh attestation verify MyApp_v1.2.0.zip -R <owner>/<repo> --signer-repo LeanBytes/workflows-apple`. The reusable workflow here is the signer, so without `--signer-repo` the check fails. A private repo gets no attestation, because there it needs GitHub Enterprise Cloud. Every signature is also recorded in Sigstore's public transparency log, and a self-hosted publish runner must reach Sigstore.
+- **Permissions:** the distribute and release shells grant `id-token: write` and `attestations: write` in their job, as the templates do. GitHub checks a called workflow's permissions before a run starts, so without them every run of the shell fails, in a private repo too.
+
+Set **`attach-release-assets: false`** to skip the assets and **save GitHub storage/bandwidth** — the DMG/ZIP still go to S3 (where the appcast points). In a public repo the attestation is still made, so `gh attestation verify` still checks the S3 download.
 
 **Sparkle downloads from GitHub (off by default).** S3 charges for data out, and the same ZIP is already on the GitHub Release. Set **`appcast-downloads-from-github: true`** in the `distribute.yml` and `distribute-release.yml` shells, and new Sparkle items download from `https://github.com/<repo>/releases/download/<tag>/`. The appcast stays on S3, because `SUFeedURL` is built into installed apps. The DMG, ZIP and `Changelog.json` still upload there, and older items keep their S3 URLs.
 - The GitHub (pre-)release comes before the appcast (see [Publish ordering](#publish-ordering)), always with its assets: `attach-release-assets: false` is ignored.
@@ -379,23 +384,26 @@ codesign --verify --deep --strict --verbose=4 /tmp/verify/<PRODUCT_NAME>.app
 2. (gate) altool → App Store Connect    every app-store leg with distribute (iPhone, Apple TV and Mac)
 3. IPA + manifest.plist to the ad hoc page   every ad-hoc leg — live at once
 4. aws s3 cp DMG/ZIP                    every direct leg (silent — no Sparkle client polls these yet)
-5. (gate) beta appcast update           every direct leg with "appcast": true
-6. per Direct product: git push <prefix><ver>-beta.N + gh release create --prerelease
+5. attest DMG/ZIP                       public repos: an artifact attestation through Sigstore
+6. (gate) beta appcast update           every direct leg with "appcast": true
+7. per Direct product: git push <prefix><ver>-beta.N + gh release create --prerelease
+                                        + gh release upload DMG, ZIP, SHA256SUMS.txt, <name>.sigstore.json
 ```
 
-`distribute-release.yml` does steps 1, 2, 4, the product's `Changelog.json` to S3, the stable appcast, and the GitHub Release last. The appcast update is the "go-live" moment for Sparkle clients; the GH (pre-)release is created last. A failure anywhere short-circuits the rest, so you never end up with a half-published version — and a build job that failed or was cancelled stops the publish job altogether.
+`distribute-release.yml` does steps 1, 2, 4, the product's `Changelog.json` to S3, 5, the stable appcast, and the GitHub Release last. The appcast update is the "go-live" moment for Sparkle clients; the GH (pre-)release is created last. A failure anywhere short-circuits the rest, so you never end up with a half-published version — and a build job that failed or was cancelled stops the publish job altogether.
 
 With **`appcast-downloads-from-github`** the new appcast item points at the GitHub (pre-)release, so that comes first, in both workflows:
 
 ```
 1. aws s3 cp DMG/ZIP                    and, for a release, Changelog.json (silent)
-2. (pre-)release                        a beta's tag, gh release create, gh release upload DMG + ZIP
-3. (gate) curl the ZIP's GitHub URL     200 with the local ZIP's size, or the run stops here
-4. generate_appcast                     --download-url-prefix https://github.com/<repo>/releases/download/<tag>/
-5. aws s3 cp the appcast                the go-live moment
+2. attest DMG/ZIP                       public repos
+3. (pre-)release                        a beta's tag, gh release create, gh release upload DMG + ZIP (+ checksums, attestation)
+4. (gate) curl the ZIP's GitHub URL     200 with the local ZIP's size, or the run stops here
+5. generate_appcast                     --download-url-prefix https://github.com/<repo>/releases/download/<tag>/
+6. aws s3 cp the appcast                the go-live moment
 ```
 
-A failure after step 2 leaves the tag and the release in place and the appcast where it was. Re-running the failed job finishes the publish.
+A failure after step 3 leaves the tag and the release in place and the appcast where it was. Re-running the failed job finishes the publish.
 
 ## Memory-leak watch
 
@@ -428,10 +436,10 @@ Results render on the **run page** via `$GITHUB_STEP_SUMMARY` (per-runner pass/f
 Pin caller `uses:` to a tag, not `@main`:
 
 ```yaml
-uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
 ```
 
-Patch versions are the usual working unit — every workflow change ships under a new tag, and cross-callouts inside this repo plus `examples/per-app/` are bumped to that tag as part of the same commit. **`v0.6.8` is a breaking change** for a product with an App Store leg (see [Migrating](MIGRATING.md)); so were `v0.6.0` and `v0.4.0`, the last of which moved product identity + changelog into `Config/products/<id>.json`. Tags up to v0.6.4 live in `LeanBytes/workflows-macos`, the repo's old address, and fixes for v0.5.x callers still land there, on its `maint-v0.5` branch.
+Patch versions are the usual working unit — every workflow change ships under a new tag, and cross-callouts inside this repo plus `examples/per-app/` are bumped to that tag as part of the same commit. **`v0.6.16` is a breaking change** for every app: its distribute and release shells grant two more permissions. **`v0.6.8`** was one for a product with an App Store leg (see [Migrating](MIGRATING.md) for both); so were `v0.6.0` and `v0.4.0`, the last of which moved product identity + changelog into `Config/products/<id>.json`. Tags up to v0.6.4 live in `LeanBytes/workflows-macos`, the repo's old address, and fixes for v0.5.x callers still land there, on its `maint-v0.5` branch.
 
 ## Repo layout
 
@@ -452,7 +460,7 @@ Patch versions are the usual working unit — every workflow change ships under 
     products.py                ← discover / plan / plan-release / plan-alpha brain
     profiles.py                ← provisioning profiles from App Store Connect: fetch, archive args, ExportOptions
     build-direct.sh            ← shared Direct build core (CI + local both run this)
-    github-release.sh          ← a Direct build's GitHub (pre-)release, and the check that GitHub serves its ZIP
+    github-release.sh          ← a Direct build's GitHub (pre-)release with its checksums and attestation, and the check that GitHub serves its ZIP
     testflight-upload.sh       ← every app-store leg to App Store Connect
     classify-upload.sh         ← one definition of "did the altool upload land?"
     manifest.sh                ← the Ad Hoc itms-services manifest

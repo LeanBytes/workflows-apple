@@ -21,13 +21,20 @@ on:
       - '!*-beta.*'       # exclude the Direct betas distribute.yml pushes
       - '!*-alpha.*'      # exclude manual alphas
 
+# Write access only in the job that needs it: OpenSSF Scorecard flags it at the top.
 permissions:
-  contents: write
-  discussions: write     # required only for the opt-in create-discussion path
+  contents: read
 
 jobs:
   release:
-    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.15
+    # The shared workflow asks for all four, and GitHub refuses the whole run
+    # when one is missing, also in a private repo, where nothing gets signed.
+    permissions:
+      contents: write       # create the GitHub Release, upload its assets
+      discussions: write    # the opt-in create-discussion
+      id-token: write       # sign the DMG + ZIP (an artifact attestation; public repos)
+      attestations: write   # store that attestation with the repo
+    uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.16
     secrets:
       APPLE_DISTR_P12_BASE64:         ${{ secrets.APPLE_DISTR_P12_BASE64 }}   # App Store legs
       APPLE_DISTR_PASSWORD:           ${{ secrets.APPLE_DISTR_PASSWORD }}

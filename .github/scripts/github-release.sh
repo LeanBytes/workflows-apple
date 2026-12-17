@@ -6,7 +6,8 @@
 # appcast-downloads-from-github.
 #
 #   github-release.sh stable <tag>                 The release of a pushed tag.
-#   github-release.sh attach <tag> <id>            Attach the product's DMG + ZIP to it.
+#   github-release.sh attach <tag> <id>            Attach the product's DMG + ZIP to it,
+#                                                  with SHA256SUMS.txt and the attestation.
 #   github-release.sh beta                         Per product in the table that has
 #                                                  a tag: push it, create the pre-release,
 #                                                  attach its assets.
@@ -20,6 +21,7 @@
 #   GH_TOKEN               for gh
 #   ATTACH_ASSETS          (beta) "true" attaches the DMG + ZIP
 #   DOWNLOADS_FROM_GITHUB  "true" for appcast-downloads-from-github
+#   ATTESTATION_BUNDLE     the attest step's Sigstore bundle; empty: none (a private repo)
 #   CREATE_DISCUSSION, DISCUSSION_CATEGORY   (stable) the opt-in discussion
 #   PRODUCTS_TSV           default /tmp/products.tsv: id, product-name, version,
 #                          release-tag, \x1f-delimited
@@ -67,6 +69,18 @@ cmd_attach() { # <tag> <product id>
   if [ ${#assets[@]} -eq 0 ]; then
     echo "No DMG/ZIP assets to attach"
     return 0
+  fi
+  # Sites that rate a download look for a checksum file among the assets, and
+  # GitHub's own digest per asset doesn't count for them. Bare names, so
+  # `shasum -a 256 -c SHA256SUMS.txt` works in a download folder.
+  (cd "$dir" && shasum -a 256 "${assets[@]##*/}") >"$dir/SHA256SUMS.txt"
+  assets+=("$dir/SHA256SUMS.txt")
+  # The attestation of the DMG + ZIP, named after them. Scorecard counts a
+  # .sigstore.json asset as the release's signature.
+  if [ -n "${ATTESTATION_BUNDLE:-}" ]; then
+    local name="${assets[0]##*/}"
+    cp "$ATTESTATION_BUNDLE" "$dir/${name%.*}.sigstore.json"
+    assets+=("$dir/${name%.*}.sigstore.json")
   fi
   gh release upload "$1" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
 }

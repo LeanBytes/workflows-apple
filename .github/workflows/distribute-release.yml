@@ -18,16 +18,17 @@
 #   2. altool → App Store Connect for every app-store leg  ← GATE 1
 #   3. S3 upload of DMG/ZIP          (silent)
 #   4. S3 upload of the product's Changelog.json (extracted from its file)
-#   5. Stable appcast update         (if the direct leg sets "appcast": true) ← visible
-#   6. gh release create             (for the tag)
-#   7. gh release upload (DMG + ZIP)
-# Without a Direct leg that leaves steps 1, 2 and 6: a release with notes only.
+#   5. Attestation of the DMG/ZIP    (public repos)
+#   6. Stable appcast update         (if the direct leg sets "appcast": true) ← visible
+#   7. gh release create             (for the tag)
+#   8. gh release upload (DMG, ZIP, SHA256SUMS.txt, the attestation's .sigstore.json)
+# Without a Direct leg that leaves steps 1, 2 and 7: a release with notes only.
 #
 # With appcast-downloads-from-github the new appcast item points at the GH
-# Release's ZIP, so the release can't come last. After steps 1-4:
-#   5. gh release create + upload (DMG + ZIP), re-runnable
-#   6. Check GitHub serves the ZIP   (a failure stops the run; the appcast stays)
-#   7. Stable appcast update         (--download-url-prefix) ← visible
+# Release's ZIP, so the release can't come last. After steps 1-5:
+#   6. gh release create + upload (as in 8), re-runnable
+#   7. Check GitHub serves the ZIP   (a failure stops the run; the appcast stays)
+#   8. Stable appcast update         (--download-url-prefix) ← visible
 #
 # Per-app shell (the full one is examples/per-app/distribute-release.yml):
 #
@@ -40,7 +41,7 @@
 #         - '!*-alpha.*'
 #   jobs:
 #     release:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.15
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute-release.yml@v0.6.16
 #       secrets:
 #         DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
 #         # …
@@ -219,7 +220,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -259,7 +260,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -298,7 +299,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -350,6 +351,14 @@ jobs:
     timeout-minutes: 30
     # The app's environment, so its secrets reach this job. Empty: none.
     environment: ${{ inputs.environment }}
+    # Signing the DMG + ZIP needs the last two, and only this job gets them: the
+    # build jobs run the app's own code. GitHub checks every job before a run
+    # starts, so the caller's job grants them too, even in a private repo.
+    permissions:
+      contents: write          # create GH Release + upload assets
+      discussions: write       # opt-in create-discussion
+      id-token: write          # sign the DMG + ZIP through Sigstore (actions/attest)
+      attestations: write      # store that attestation with the repo
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
@@ -509,6 +518,21 @@ jobs:
             echo "Uploaded ${clfile} → ${DEST}/"
           done < /tmp/legs.tsv
 
+      # ── Sign the DMG + ZIP: a build provenance attestation ────────────────
+      # Through Sigstore with the run's OIDC token, so there is no key to keep.
+      # github-release.sh attaches its bundle as <name>.sigstore.json, and anyone
+      # checks a download with `gh attestation verify <file> -R <owner>/<repo>
+      # --signer-repo LeanBytes/workflows-apple`: this reusable workflow signs.
+      # Public repos only: in a private one, attestations need Enterprise Cloud.
+      - name: Attest DMG + ZIP
+        id: attest
+        if: needs.build-mac-direct.result == 'success' && github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            artifacts/mac-direct/*/*.dmg
+            artifacts/mac-direct/*/*.zip
+
       # ── appcast-downloads-from-github: the release first, its ZIP in place ─
       # The same calls as the two steps after the appcast, and only one side
       # runs. The assets go up whatever attach-release-assets says: the appcast
@@ -520,6 +544,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CREATE_DISCUSSION: ${{ inputs.create-discussion }}
           DISCUSSION_CATEGORY: ${{ inputs.discussion-category }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           .shared-ci/.github/scripts/github-release.sh stable "$GITHUB_REF_NAME"
           .shared-ci/.github/scripts/github-release.sh attach "$GITHUB_REF_NAME" "$TARGET_ID"
@@ -596,6 +621,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: .shared-ci/.github/scripts/github-release.sh attach "$GITHUB_REF_NAME" "$TARGET_ID"
 
       - name: Write release summary

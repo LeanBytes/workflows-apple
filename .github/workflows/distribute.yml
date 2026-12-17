@@ -21,11 +21,13 @@
 #   1. altool → App Store Connect for every app-store leg  ← GATE 1
 #   2. S3 upload of every Ad Hoc IPA + manifest
 #   3. S3 upload of DMG/ZIP for every Direct leg            (silent)
-#   4. Beta appcast update for every appcast leg            ← MAKES BETA VISIBLE
-#   5. Per Direct product: push its -beta.N tag + a pre-release (assets attached)
+#   4. Attestation of every DMG/ZIP                          (public repos)
+#   5. Beta appcast update for every appcast leg            ← MAKES BETA VISIBLE
+#   6. Per Direct product: push its -beta.N tag + a pre-release (assets attached:
+#      DMG, ZIP, SHA256SUMS.txt and the attestation's .sigstore.json)
 #
 # With appcast-downloads-from-github the new appcast item points at the
-# pre-release's ZIP, so step 5 comes before step 4, re-runnable, and step 4
+# pre-release's ZIP, so step 6 comes before step 5, re-runnable, and step 5
 # first checks GitHub serves the ZIP: a failure stops the run with the appcast
 # where it was.
 #
@@ -41,7 +43,7 @@
 #         force: { description: "Build even if nothing changed", type: boolean, default: false }
 #   jobs:
 #     distribute:
-#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.15
+#       uses: LeanBytes/workflows-apple/.github/workflows/distribute.yml@v0.6.16
 #       with:
 #         force: ${{ inputs.force || false }}
 #       secrets:
@@ -295,7 +297,7 @@ jobs:
   test:
     if: inputs.run-tests
     needs: prepare
-    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_test.yml@v0.6.16
     with:
       test-runner: ${{ inputs.test-runner }}
       runs-on: ${{ inputs.runs-on-test }}
@@ -330,7 +332,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.ios-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-ios.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -370,7 +372,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-store-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-store.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -409,7 +411,7 @@ jobs:
       fail-fast: false
       matrix:
         leg: ${{ fromJSON(needs.prepare.outputs.mac-direct-legs) }}
-    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.15
+    uses: LeanBytes/workflows-apple/.github/workflows/_build-mac-direct.yml@v0.6.16
     with:
       post-build-script: ${{ inputs.post-build-script }}
       job-timeout-minutes: ${{ inputs.build-timeout-minutes }}
@@ -462,6 +464,13 @@ jobs:
     timeout-minutes: 30
     # The app's environment, so its secrets reach this job. Empty: none.
     environment: ${{ inputs.environment }}
+    # Signing the DMG + ZIP needs the last two, and only this job gets them: the
+    # build jobs run the app's own code. GitHub checks every job before a run
+    # starts, so the caller's job grants them too, even in a private repo.
+    permissions:
+      contents: write          # push Direct beta tags + create their pre-releases
+      id-token: write          # sign the DMG + ZIP through Sigstore (actions/attest)
+      attestations: write      # store that attestation with the repo
     env:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
       LEGS_JSON: ${{ needs.prepare.outputs.legs }}
@@ -652,11 +661,28 @@ jobs:
             echo "::endgroup::"
           done < /tmp/legs.tsv
 
+      # ── Sign the DMG + ZIP: a build provenance attestation ────────────────
+      # Through Sigstore with the run's OIDC token, so there is no key to keep.
+      # github-release.sh attaches its bundle as <name>.sigstore.json, and anyone
+      # checks a download with `gh attestation verify <file> -R <owner>/<repo>
+      # --signer-repo LeanBytes/workflows-apple`: this reusable workflow signs.
+      # Public repos only: in a private one, attestations need Enterprise Cloud.
+      - name: Attest DMG + ZIP
+        id: attest
+        if: needs.build-mac-direct.result == 'success' && github.event.repository.private == false
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            artifacts/mac-direct/*/*.dmg
+            artifacts/mac-direct/*/*.zip
+
       # ── appcast-downloads-from-github: tag + pre-release first, ZIP in place ─
       # The same call as the step after the appcast: exactly one of the two runs.
       - name: Push beta tag + create pre-release, before the appcast (per direct product)
         if: inputs.appcast-downloads-from-github
         shell: bash
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: .shared-ci/.github/scripts/github-release.sh beta
 
       # ── GATE 2: Beta appcast update (per direct leg) ───────────────────────
@@ -728,6 +754,8 @@ jobs:
       - name: Push beta tag + create pre-release (per direct product)
         if: ${{ !inputs.appcast-downloads-from-github }}
         shell: bash
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: .shared-ci/.github/scripts/github-release.sh beta
 
       # ── Run summary ────────────────────────────────────────────────────────
